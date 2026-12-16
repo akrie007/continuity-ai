@@ -39,6 +39,23 @@ export class Store {
         CHECK(task_id <> depends_on_task_id)
       );
       CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent ON task_dependencies(tenant_id, depends_on_task_id);
+      CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_projects_tenant_updated ON projects(tenant_id,updated_at DESC);
+      CREATE TABLE IF NOT EXISTS project_memories (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        memory_key TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        UNIQUE(tenant_id,project_id,memory_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_memories_project ON project_memories(tenant_id,project_id,updated_at DESC);
+      CREATE TABLE IF NOT EXISTS task_projects (
+        tenant_id TEXT NOT NULL, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, created_at TEXT NOT NULL,
+        PRIMARY KEY(tenant_id,task_id,project_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_task_projects_project ON task_projects(tenant_id,project_id);
       CREATE TABLE IF NOT EXISTS idempotency (
         tenant_id TEXT NOT NULL, key TEXT NOT NULL, resource_id TEXT NOT NULL, created_at TEXT NOT NULL,
         PRIMARY KEY(tenant_id,key)
@@ -65,6 +82,62 @@ export class Store {
   private rowToTask(r:any):Task { return {id:r.id,tenantId:r.tenant_id,title:r.title,objective:r.objective,status:r.status,progress:r.progress,currentStep:r.current_step,summary:r.summary,createdAt:r.created_at,updatedAt:r.updated_at,heartbeatAt:r.heartbeat_at,completedAt:r.completed_at,metadata:JSON.parse(r.metadata_json)}; }
   getTask(tenantId:string,id:string):Task|null { const r=this.db.prepare('SELECT * FROM tasks WHERE tenant_id=? AND id=?').get(tenantId,id) as any; return r?this.rowToTask(r):null; }
   listTasks(tenantId:string,limit=20):Task[] { return (this.db.prepare('SELECT * FROM tasks WHERE tenant_id=? ORDER BY updated_at DESC LIMIT ?').all(tenantId,Math.min(Math.max(limit,1),100)) as any[]).map(r=>this.rowToTask(r)); }
+  createProject(tenantId:string,input:{name:string;description?:string}) {
+    return this.transaction(()=>{
+      const id=randomUUID(),now=new Date().toISOString();
+      this.db.prepare('INSERT INTO projects(id,tenant_id,name,description,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(id,tenantId,input.name,input.description??'',now,now);
+      return {id,tenantId,name:input.name,description:input.description??'',createdAt:now,updatedAt:now};
+    });
+  }
+  listProjects(tenantId:string) {
+    return this.db.prepare(`SELECT p.id,p.name,p.description,p.created_at AS createdAt,p.updated_at AS updatedAt,
+      (SELECT COUNT(*) FROM project_memories m WHERE m.tenant_id=p.tenant_id AND m.project_id=p.id) AS memoryCount,
+      (SELECT COUNT(*) FROM task_projects tp WHERE tp.tenant_id=p.tenant_id AND tp.project_id=p.id) AS taskCount
+      FROM projects p WHERE p.tenant_id=? ORDER BY p.updated_at DESC`).all(tenantId) as any[];
+  }
+  linkTaskToProject(tenantId:string,taskId:string,projectId:string) {
+    return this.transaction(()=>{
+      if(!this.getTask(tenantId,taskId)) throw new Error('Task not found');
+      const project=this.db.prepare('SELECT id,name FROM projects WHERE tenant_id=? AND id=?').get(tenantId,projectId) as any;
+      if(!project) throw new Error('Project not found');
+      this.db.prepare('INSERT OR IGNORE INTO task_projects(tenant_id,task_id,project_id,created_at) VALUES(?,?,?,?)').run(tenantId,taskId,projectId,new Date().toISOString());
+      this.addEvent(tenantId,taskId,'project','Task linked to project',{projectId,projectName:project.name});
+      return {taskId,projectId,projectName:project.name};
+    });
+  }
+  saveProjectMemory(tenantId:string,projectId:string,input:{key:string;content:string}) {
+    return this.transaction(()=>{
+      const project=this.db.prepare('SELECT id FROM projects WHERE tenant_id=? AND id=?').get(tenantId,projectId);
+      if(!project) throw new Error('Project not found');
+      const existing=this.db.prepare('SELECT id,created_at FROM project_memories WHERE tenant_id=? AND project_id=? AND memory_key=?').get(tenantId,projectId,input.key) as any;
+      if(!existing) {
+        const count=this.db.prepare('SELECT COUNT(*) AS count FROM project_memories WHERE tenant_id=? AND project_id=?').get(tenantId,projectId) as any;
+        if(count.count>=50) throw new Error('Project memory limit reached (50 entries). Forget an outdated entry before adding another.');
+      }
+      const now=new Date().toISOString(),id=existing?.id??randomUUID();
+      this.db.prepare(`INSERT INTO project_memories(id,tenant_id,project_id,memory_key,content,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(tenant_id,project_id,memory_key)
+        DO UPDATE SET content=excluded.content,updated_at=excluded.updated_at`).run(id,tenantId,projectId,input.key,input.content,existing?.created_at??now,now);
+      this.db.prepare('UPDATE projects SET updated_at=? WHERE tenant_id=? AND id=?').run(now,tenantId,projectId);
+      return {projectId,key:input.key,content:input.content,updatedAt:now};
+    });
+  }
+  forgetProjectMemory(tenantId:string,projectId:string,key:string) {
+    const result=this.db.prepare('DELETE FROM project_memories WHERE tenant_id=? AND project_id=? AND memory_key=?').run(tenantId,projectId,key);
+    if(result.changes) this.db.prepare('UPDATE projects SET updated_at=? WHERE tenant_id=? AND id=?').run(new Date().toISOString(),tenantId,projectId);
+    return {deleted:result.changes>0,projectId,key};
+  }
+  projectContext(tenantId:string,projectId:string) {
+    const project=this.db.prepare('SELECT id,name,description,created_at AS createdAt,updated_at AS updatedAt FROM projects WHERE tenant_id=? AND id=?').get(tenantId,projectId) as any;
+    if(!project) return null;
+    const memories=this.db.prepare('SELECT memory_key AS key,content,updated_at AS updatedAt FROM project_memories WHERE tenant_id=? AND project_id=? ORDER BY updated_at DESC LIMIT 50').all(tenantId,projectId) as any[];
+    const tasks=(this.db.prepare('SELECT t.* FROM tasks t JOIN task_projects tp ON tp.task_id=t.id AND tp.tenant_id=t.tenant_id WHERE tp.tenant_id=? AND tp.project_id=? ORDER BY t.updated_at DESC LIMIT 30').all(tenantId,projectId) as any[]).map(r=>this.rowToTask(r));
+    return {project,memories,tasks};
+  }
+  deleteProject(tenantId:string,projectId:string) {
+    const result=this.db.prepare('DELETE FROM projects WHERE tenant_id=? AND id=?').run(tenantId,projectId);
+    return {deleted:result.changes>0,projectId,tasksPreserved:true};
+  }
   updateTask(tenantId:string,id:string,input:{status?:TaskStatus;progress?:number;currentStep?:string|null;summary?:string}) {
     return this.transaction(()=>{
     const task=this.getTask(tenantId,id); if(!task) throw new Error('Task not found');

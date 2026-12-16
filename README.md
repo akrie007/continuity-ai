@@ -39,6 +39,13 @@ The database is created at ~/.continuity/data unless DATA_DIR is set. Existing i
 | Tool | Purpose |
 |---|---|
 | continuity_create_task | Create a task, optionally idempotently |
+| continuity_create_project | Create a local project workspace |
+| continuity_list_projects | List local projects and record counts |
+| continuity_link_task_to_project | Link a task to a local project |
+| continuity_save_project_memory | Save or replace a short project note when explicitly requested |
+| continuity_get_project_context | Retrieve saved notes and linked tasks for a project |
+| continuity_forget_project_memory | Delete one saved project note |
+| continuity_delete_project | Delete a project and its notes without deleting tasks |
 | continuity_update_progress | Update status, progress, current step, and summary |
 | continuity_checkpoint | Save a named checkpoint with evidence and next steps |
 | continuity_add_dependency | Link prerequisite tasks; reject cycles and premature completion |
@@ -56,6 +63,8 @@ Progress percentages are assistant-supplied estimates, not proof of completion. 
 ## Delete and back up your data
 
 To delete one task, call continuity_delete_task with the task ID and the exact confirmation value DELETE. Its events, checkpoints, dependency links, and associated task-creation idempotency record are also removed.
+
+Project notes are opt-in: the assistant must only call continuity_save_project_memory when the user has explicitly asked to retain the information. Each project supports up to 50 notes of 4,000 characters each; saving under the same key replaces the old note. Use continuity_forget_project_memory to remove one note or continuity_delete_project with confirmation DELETE to remove all notes and links for that project (linked tasks remain).
 
 To erase all CONTINUITY records, stop the local process and delete the configured DATA_DIR folder. With the default path, remove ~/.continuity/data (Windows: %USERPROFILE%\.continuity\data). This is permanent. To back up, stop the process and copy that same folder to storage you control.
 

@@ -2,7 +2,7 @@
 
 ## What CONTINUITY stores
 
-CONTINUITY stores only information explicitly sent to its MCP tools: task title and objective, status and progress, current step, summaries, event notes, checkpoint evidence and next steps, dependency edges, and idempotency keys. The user can choose not to create a task or to keep descriptions minimal.
+CONTINUITY stores only information explicitly sent to its MCP tools: task title and objective, status and progress, current step, summaries, event notes, checkpoint evidence and next steps, dependency edges, idempotency keys, and (only when requested) short project notes. Project notes are opt-in and bounded (50 notes per project, up to 4,000 characters per note); assistants are instructed to save them only when the user explicitly asks. The user can choose not to create a task or to keep descriptions minimal.
 
 CONTINUITY does not connect to a chat-history API, scrape conversations, read hidden model state, or automatically collect prompts. It has no built-in telemetry, analytics, crash-upload, or cloud-sync client.
 
@@ -23,6 +23,7 @@ Package installation and CI may contact package registries and GitHub to retriev
 ## User controls
 
 - Delete one task with continuity_delete_task and confirmation DELETE.
+- Forget one project note or delete a project and its notes using the project memory tools.
 - Delete all active local records by stopping the process and removing DATA_DIR.
 - Back up the data folder only to storage the user controls; stop the process first.
 - Use filesystem permissions and OS-level full-disk encryption to protect the local database and backups.

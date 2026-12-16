@@ -14,7 +14,7 @@ An MCP client may pass tool calls and results into its own conversation with an 
 
 ## Task and recovery model
 
-The service stores task rows, append-only events, checkpoints, idempotency records, and dependency edges in SQLite using WAL mode. Recovery briefings deterministically combine recorded state, the latest checkpoint, dependency blockers, recent events, and errors. They cannot infer unrecorded work or verify external side effects.
+The service stores task rows, append-only events, checkpoints, idempotency records, dependency edges, project workspaces, and explicitly saved project notes in SQLite using WAL mode. Project notes are never automatically extracted from chats; the client should save them only after the user asks to retain them. Each project is limited to 50 notes, with a maximum of 4,000 characters per note. Notes are replaceable by key and deletable individually or with the whole project. Recovery briefings deterministically combine recorded state, the latest checkpoint, dependency blockers, recent events, and errors. They cannot infer unrecorded work or verify external side effects.
 
 A heartbeat is an explicit client update, not proof of model activity. Watchdog findings are diagnostic only. The service never retries arbitrary actions; the assistant/client must inspect the real environment before repeating a write, payment, deployment, or migration.
 

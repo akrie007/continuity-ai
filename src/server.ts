@@ -1,13 +1,19 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cors from 'cors';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { Store } from './store.js';
 
-const transports=new Map<string,StreamableHTTPServerTransport>();
+type Session = { transport: StreamableHTTPServerTransport; tenantId: string };
+const transports=new Map<string,Session>();
+type TenantRequest = Request & { continuityTenantId?: string };
+function secureEqual(left:string,right:string) {
+  const a=Buffer.from(left); const b=Buffer.from(right);
+  return a.length===b.length && timingSafeEqual(a,b);
+}
 const taskStatus=z.enum(['queued','running','blocked','completed','failed','cancelled']);
 const textResult=(value:unknown)=>({content:[{type:'text' as const,text:JSON.stringify(value,null,2)}]});
 
@@ -26,23 +32,36 @@ function createMcp(store:Store,tenantId:string,staleAfter:number) {
   return server;
 }
 
-export function createApp(store:Store,opts:{apiKey?:string;staleAfterSeconds:number}) {
+export function createApp(store:Store,opts:{apiKey?:string;apiKeys?:Record<string,string>;staleAfterSeconds:number}) {
   const app=express(); app.disable('x-powered-by'); app.use(cors({origin:false,exposedHeaders:['Mcp-Session-Id']})); app.use(express.json({limit:'1mb'}));
   app.get('/healthz',(_req,res)=>res.json({status:'ok',service:'continuity',...store.health()}));
   app.get('/',(_req,res)=>res.json({name:'CONTINUITY',version:'0.1.0',mcp:'/mcp',health:'/healthz'}));
-  app.use('/mcp',(req:Request,res:Response,next:NextFunction)=>{ if(opts.apiKey){const auth=req.header('authorization')??'';if(auth!=='Bearer '+opts.apiKey){res.status(401).json({error:'Unauthorized'});return;}} next(); });
+  app.use('/mcp',(req:TenantRequest,res:Response,next:NextFunction)=>{
+    const configured=Object.keys(opts.apiKeys??{}).length>0 || Boolean(opts.apiKey);
+    if(!configured){req.continuityTenantId='local-development';next();return;}
+    const auth=req.header('authorization')??''; const token=auth.startsWith('Bearer ')?auth.slice(7):'';
+    let tenantId:string|undefined;
+    for(const [candidate,tenant] of Object.entries(opts.apiKeys??{})){if(secureEqual(token,candidate)){tenantId=tenant;break;}}
+    if(!tenantId && opts.apiKey && secureEqual(token,opts.apiKey)) tenantId='default-authenticated-tenant';
+    if(!tenantId){res.status(401).json({error:'Unauthorized'});return;}
+    req.continuityTenantId=tenantId;next();
+  });
   app.post('/mcp',async(req:Request,res:Response)=>{
     try {
-      const sessionId=req.header('mcp-session-id'); let transport=sessionId?transports.get(sessionId):undefined;
+      const tenantId=(req as TenantRequest).continuityTenantId??'local-development';
+      const sessionId=req.header('mcp-session-id'); const session=sessionId?transports.get(sessionId):undefined;
+      if(sessionId && !session){res.status(404).json({error:'MCP session not found; initialize a new session.'});return;}
+      if(session && session.tenantId!==tenantId){res.status(404).json({error:'MCP session not found for this account.'});return;}
+      let transport=session?.transport;
       if(!transport){ if(sessionId){res.status(404).json({error:'MCP session not found; initialize a new session.'});return;} if(!isInitializeRequest(req.body)){res.status(400).json({error:'Expected MCP initialize request.'});return;}
-        transport=new StreamableHTTPServerTransport({sessionIdGenerator:()=>randomUUID(),onsessioninitialized:(id)=>{transports.set(id,transport!);}});
+        transport=new StreamableHTTPServerTransport({sessionIdGenerator:()=>randomUUID(),onsessioninitialized:(id)=>{transports.set(id,{transport:transport!,tenantId});}});
         transport.onclose=()=>{const id=transport?.sessionId;if(id)transports.delete(id);};
-        const tenantId=opts.apiKey?'default-authenticated-tenant':'local-development'; await createMcp(store,tenantId,opts.staleAfterSeconds).connect(transport);
+        await createMcp(store,tenantId,opts.staleAfterSeconds).connect(transport);
       }
       await transport.handleRequest(req,res,req.body);
     } catch(err){ if(!res.headersSent)res.status(500).json({error:'MCP request failed',message:err instanceof Error?err.message:'Unknown error'}); }
   });
-  app.get('/mcp',async(req:Request,res:Response)=>{const id=req.header('mcp-session-id');const t=id?transports.get(id):undefined;if(!t){res.status(400).send('Missing or unknown MCP session');return;}await t.handleRequest(req,res);});
-  app.delete('/mcp',async(req:Request,res:Response)=>{const id=req.header('mcp-session-id');const t=id?transports.get(id):undefined;if(!t){res.status(404).end();return;}await t.handleRequest(req,res);});
+  app.get('/mcp',async(req:TenantRequest,res:Response)=>{const id=req.header('mcp-session-id');const s=id?transports.get(id):undefined;if(!s || s.tenantId!==(req.continuityTenantId??'local-development')){res.status(400).send('Missing or unknown MCP session');return;}await s.transport.handleRequest(req,res);});
+  app.delete('/mcp',async(req:TenantRequest,res:Response)=>{const id=req.header('mcp-session-id');const s=id?transports.get(id):undefined;if(!s || s.tenantId!==(req.continuityTenantId??'local-development')){res.status(404).end();return;}await s.transport.handleRequest(req,res);});
   return app;
 }

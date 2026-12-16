@@ -51,14 +51,15 @@ For production, set a strong CONTINUITY_API_KEY, use HTTPS, and mount DATA_DIR o
 Progress percentages are estimates supplied by the assistant, not proof of completion. Checkpoints should describe evidence. The watchdog detects stale records and repeated failures; it does not terminate or restart ChatGPT generations. Arbitrary actions are not retried automatically because writes, payments, deployments, and migrations may be unsafe to repeat.
 
 ## Security and privacy
-- Set CONTINUITY_API_KEY before exposing the service publicly.
+- Set CONTINUITY_API_KEY for a private single-tenant deployment, or CONTINUITY_API_KEYS for separate API-key tenants.
+- CONTINUITY_API_KEYS is a JSON object mapping bearer tokens to tenant IDs, e.g. {"token-for-team-a":"team-a","token-for-team-b":"team-b"}. Keep it in a secret manager; never commit real tokens.
 - Use HTTPS and restrict filesystem access.
 - Store only task metadata and concise notes; do not store secrets or full conversation transcripts.
 - Default local development mode has no authentication and must not be exposed publicly.
 - SQLite is for a single service instance with persistent disk. Use a shared database before horizontal scaling.
 
 ## Configuration
-See .env.example. Settings include PORT, HOST, DATA_DIR, CONTINUITY_API_KEY, and STALE_AFTER_SECONDS.
+See .env.example. Settings include PORT, HOST, DATA_DIR, CONTINUITY_API_KEY, CONTINUITY_API_KEYS, and STALE_AFTER_SECONDS.
 
 ## Development
 ```bash
@@ -73,6 +74,7 @@ npm start
 - [x] Idempotency and watchdog detection
 - [x] Streamable HTTP MCP endpoint
 - [ ] ChatGPT Apps SDK progress widget
+- [x] API-key tenant mapping with session-to-tenant binding
 - [ ] OAuth-based hosted multi-user service
 - [ ] PostgreSQL backend for multi-instance deployments
 - [ ] Expanded chaos and cross-device integration tests

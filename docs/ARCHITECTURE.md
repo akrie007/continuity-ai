@@ -4,7 +4,7 @@
 
 CONTINUITY is an MCP service, not a ChatGPT client patch. It exposes a small set of explicit tools over the Model Context Protocol Streamable HTTP transport. A client can create a durable task, report progress, save a checkpoint, and request a recovery briefing in a later session.
 
-The service stores task rows, append-only events, checkpoints, and idempotency records in SQLite using WAL mode. The default deployment is one process and one persistent data volume. The authenticated tenant identifier is currently derived from the configured API-key deployment; this is a single-tenant/private-deployment model.
+The service stores task rows, append-only events, checkpoints, and idempotency records in SQLite using WAL mode. The default deployment is one process and one persistent data volume. The authenticated tenant identifier is derived from the bearer token. A single CONTINUITY_API_KEY maps to one default tenant; CONTINUITY_API_KEYS can map distinct tokens to distinct tenant IDs. Each MCP session is bound to the tenant that initialized it, and subsequent requests must authenticate as that same tenant.
 
 ## Failure model
 
@@ -20,7 +20,7 @@ Terminal tasks cannot be reopened through the normal progress update tool. Creat
 
 ## Deployment boundary
 
-SQLite with a persistent disk supports a single service instance. The current static bearer-key mode is appropriate for a private instance, not a public multi-tenant SaaS. A public hosted service needs per-user OAuth, tenant isolation, quotas, retention controls, abuse protection, and a shared transactional database before launch.
+SQLite with a persistent disk supports a single service instance. The API-key tenant map provides basic account separation for controlled deployments, but is not a substitute for OAuth, key lifecycle management, quotas, retention controls, abuse protection, audit controls, and a shared transactional database before public SaaS launch.
 
 ## Future integration
 

@@ -22,7 +22,7 @@ if(!Number.isInteger(port)||port<1||port>65535) throw new Error('PORT must be an
 if(!Number.isInteger(staleAfterSeconds)||staleAfterSeconds<15) throw new Error('STALE_AFTER_SECONDS must be at least 15');
 assertSafeNetworkBinding(host,allowRemoteAccess,Boolean(apiKey)||Boolean(apiKeys));
 const store=new Store(dataDir);
-const app=createApp(store,{apiKey,apiKeys,staleAfterSeconds,dashboardEnabled:!allowRemoteAccess});
+const app=createApp(store,{apiKey,apiKeys,staleAfterSeconds,dashboardEnabled:!allowRemoteAccess&&!apiKey&&!apiKeys});
 const http=createServer(app);
 http.listen(port,host,()=>console.log('CONTINUITY listening on http://'+host+':'+port+'/mcp'+(allowRemoteAccess?' (remote access explicitly enabled; data stays on this host)':' (local-only; task data stays on this device)')));
 const shutdown=()=>{http.close(()=>{store.close();process.exit(0);});setTimeout(()=>process.exit(1),10000).unref();};

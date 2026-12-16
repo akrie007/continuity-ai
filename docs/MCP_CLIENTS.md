@@ -41,6 +41,6 @@ The process reads tool arguments from its MCP client and returns tool results to
 
 ## Alternative: local HTTP and dashboard
 
-For clients that cannot launch stdio servers, run the HTTP entry point. Its default bind address is 127.0.0.1 and it is not reachable from other machines unless remote mode is explicitly enabled. Use a local-only client connection to http://127.0.0.1:8787/mcp. The read-only dashboard is available at http://127.0.0.1:8787/dashboard. It is not served when remote mode is enabled.
+For clients that cannot launch stdio servers, run the HTTP entry point. Its default bind address is 127.0.0.1 and it is not reachable from other machines unless remote mode is explicitly enabled. Use a local-only client connection to http://127.0.0.1:8787/mcp. The read-only dashboard is available at http://127.0.0.1:8787/dashboard. It is not served when remote mode or API-key authentication is enabled.
 
 Remote access is an operator-managed deployment option, not the default integration.

@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { assertSafeNetworkBinding, isLoopbackHost } from '../src/network-policy.js';
 
 describe('local-first network policy',()=>{
-  it('recognizes loopback hosts',()=>{
+  it('recognizes only explicit loopback addresses',()=>{
     expect(isLoopbackHost('127.0.0.1')).toBe(true);
-    expect(isLoopbackHost('127.0.0.2')).toBe(true);
-    expect(isLoopbackHost('localhost')).toBe(true);
     expect(isLoopbackHost('::1')).toBe(true);
+    expect(isLoopbackHost('localhost')).toBe(false);
+    expect(isLoopbackHost('127.0.0.2')).toBe(false);
     expect(isLoopbackHost('0.0.0.0')).toBe(false);
   });
   it('allows the default local-only binding without credentials',()=>{

@@ -1,6 +1,6 @@
 export function isLoopbackHost(host:string):boolean {
   const value=host.toLowerCase().replace(/^\[|\]$/g,'');
-  return value==='localhost' || value==='::1' || value==='127.0.0.1' || value.startsWith('127.');
+  return value==='127.0.0.1' || value==='::1';
 }
 
 export function assertSafeNetworkBinding(host:string,allowRemoteAccess:boolean,hasAuthentication:boolean):void {

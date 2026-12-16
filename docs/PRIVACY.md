@@ -16,7 +16,7 @@ An MCP client can include tool arguments and tool results in the conversation se
 
 ## Network behavior
 
-By default, CONTINUITY binds only to 127.0.0.1. It does not send records to an external CONTINUITY endpoint. Remote binding requires explicit opt-in and authentication and is for deployment on infrastructure controlled by the operator.
+Native stdio mode communicates over the parent MCP client's process pipes and opens no network listener. The optional HTTP mode binds only to 127.0.0.1 by default. Neither mode sends records to an external CONTINUITY endpoint. Remote HTTP binding requires explicit opt-in and authentication and is for deployment on infrastructure controlled by the operator.
 
 Package installation and CI may contact package registries and GitHub to retrieve source/dependencies and run tests. Those operations are separate from the running application's handling of end-user task records.
 

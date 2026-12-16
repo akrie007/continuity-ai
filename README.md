@@ -2,7 +2,7 @@
 
 **Local-first task continuity and recovery for MCP-compatible AI clients.**
 
-CONTINUITY gives an assistant a small, explicit task record it can update with progress, verified checkpoints, events, and dependencies. It helps a later session reconstruct what was recorded and identify safe next steps.
+CONTINUITY gives an assistant a small, explicit task record it can update with progress, verified checkpoints, events, and dependencies. It helps a later session reconstruct what was recorded and identify safe next steps. It supports a native stdio connection for desktop MCP clients and a loopback-only HTTP option.
 
 > **Privacy by architecture:** the default installation runs on the user's own computer, binds only to loopback, and writes its SQLite database to the user's local home directory. There is no CONTINUITY-operated cloud service, analytics endpoint, telemetry, crash-report upload, or automatic conversation collection. The application does not ingest chat history or inspect private model-generation state.
 
@@ -24,13 +24,15 @@ Requires Node.js 22.5+ (built-in node:sqlite).
 
 ```bash
 npm install
-cp .env.example .env
-npm run dev
+npm run build
+npm run start:stdio
 ```
 
-Default MCP endpoint: http://127.0.0.1:8787/mcp
+For MCP clients that can launch a local stdio process, use the native stdio transport. It opens no network port and writes protocol messages only to standard output. Startup errors go to standard error.
 
-By default it listens only on the current computer. The database is created at ~/.continuity/data unless DATA_DIR is set. Existing installations that used ./data can preserve their database by setting DATA_DIR=./data before upgrading.
+For local development over HTTP instead, copy .env.example to .env and run npm run dev. It binds only to 127.0.0.1 and exposes http://127.0.0.1:8787/mcp.
+
+The database is created at ~/.continuity/data unless DATA_DIR is set. Existing installations that used ./data can preserve their database by setting DATA_DIR=./data before upgrading. See docs/MCP_CLIENTS.md for client configuration examples.
 
 ## MCP tools
 
@@ -80,7 +82,8 @@ npm start
 - [x] Structured recovery briefings and watchdog
 - [x] Explicit task deletion
 - [x] Local-only network binding by default
-- [ ] Native stdio launcher and signed desktop packaging
+- [x] Native stdio MCP transport (no listening port)
+- [ ] Signed desktop packaging
 - [ ] Optional local dashboard (served only from loopback)
 - [ ] Expanded adversarial and restart integration tests
 

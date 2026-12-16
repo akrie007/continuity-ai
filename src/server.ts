@@ -17,7 +17,7 @@ function secureEqual(left:string,right:string) {
 const taskStatus=z.enum(['queued','running','blocked','completed','failed','cancelled']);
 const textResult=(value:unknown)=>({content:[{type:'text' as const,text:JSON.stringify(value,null,2)}]});
 
-function createMcp(store:Store,tenantId:string,staleAfter:number) {
+export function createMcpServer(store:Store,tenantId:string,staleAfter:number) {
   const server=new McpServer({name:'continuity',version:'0.1.0'});
   server.registerTool('continuity_health',{description:'Check CONTINUITY service health and storage status.'},async()=>textResult(store.health()));
   server.registerTool('continuity_create_task',{description:'Create a durable task before substantial multi-step work. Use an idempotency key when retrying a create request.',inputSchema:{title:z.string().min(1).max(200),objective:z.string().min(1).max(4000),metadata:z.record(z.string(),z.unknown()).optional(),idempotencyKey:z.string().max(200).optional()}},async a=>textResult(store.createTask(tenantId,a)));
@@ -58,7 +58,7 @@ export function createApp(store:Store,opts:{apiKey?:string;apiKeys?:Record<strin
       if(!transport){ if(sessionId){res.status(404).json({error:'MCP session not found; initialize a new session.'});return;} if(!isInitializeRequest(req.body)){res.status(400).json({error:'Expected MCP initialize request.'});return;}
         transport=new StreamableHTTPServerTransport({sessionIdGenerator:()=>randomUUID(),onsessioninitialized:(id)=>{transports.set(id,{transport:transport!,tenantId});}});
         transport.onclose=()=>{const id=transport?.sessionId;if(id)transports.delete(id);};
-        await createMcp(store,tenantId,opts.staleAfterSeconds).connect(transport);
+        await createMcpServer(store,tenantId,opts.staleAfterSeconds).connect(transport);
       }
       await transport.handleRequest(req,res,req.body);
     } catch(err){ if(!res.headersSent)res.status(500).json({error:'MCP request failed',message:err instanceof Error?err.message:'Unknown error'}); }

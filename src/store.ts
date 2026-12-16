@@ -32,6 +32,13 @@ export class Store {
         label TEXT NOT NULL, summary TEXT NOT NULL, evidence TEXT NOT NULL, next_steps TEXT NOT NULL, created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_checkpoints_task_created ON checkpoints(task_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS task_dependencies (
+        tenant_id TEXT NOT NULL, task_id TEXT NOT NULL REFERENCES tasks(id),
+        depends_on_task_id TEXT NOT NULL REFERENCES tasks(id), created_at TEXT NOT NULL,
+        PRIMARY KEY(tenant_id, task_id, depends_on_task_id),
+        CHECK(task_id <> depends_on_task_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent ON task_dependencies(tenant_id, depends_on_task_id);
       CREATE TABLE IF NOT EXISTS idempotency (
         tenant_id TEXT NOT NULL, key TEXT NOT NULL, resource_id TEXT NOT NULL, created_at TEXT NOT NULL,
         PRIMARY KEY(tenant_id,key)
@@ -64,6 +71,11 @@ export class Store {
     const now=new Date().toISOString(); const status=input.status??task.status;
     if(['completed','failed','cancelled'].includes(task.status) && status!==task.status) throw new Error('Terminal tasks cannot be reopened; create a new task or explicitly record a follow-up.');
     const progress=input.progress??task.progress; if(progress<0||progress>100) throw new Error('Progress must be between 0 and 100.');
+    if(status==='completed' && progress!==100) throw new Error('A task can only be completed at 100% progress.');
+    if(status==='completed') {
+      const blocked=this.db.prepare(`SELECT t.id,t.title,t.status FROM task_dependencies d JOIN tasks t ON t.id=d.depends_on_task_id AND t.tenant_id=d.tenant_id WHERE d.tenant_id=? AND d.task_id=? AND t.status<>'completed'`).all(tenantId,id) as any[];
+      if(blocked.length) throw new Error('Task has incomplete dependencies: '+blocked.map(x=>x.title+' ('+x.status+')').join(', '));
+    }
     const completedAt=['completed','failed','cancelled'].includes(status)?(task.completedAt??now):null;
     this.db.prepare('UPDATE tasks SET status=?,progress=?,current_step=?,summary=?,updated_at=?,heartbeat_at=?,completed_at=? WHERE tenant_id=? AND id=?').run(status,progress,input.currentStep===undefined?task.currentStep:input.currentStep,input.summary??task.summary,now,now,completedAt,tenantId,id);
     this.addEvent(tenantId,id,'progress',input.summary??('Task updated: '+status),{status,progress,currentStep:input.currentStep??task.currentStep}); return this.getTask(tenantId,id)!;
@@ -91,6 +103,43 @@ export class Store {
   watchdog(tenantId:string,staleSeconds:number) {
     const tasks=this.listTasks(tenantId,100).filter(t=>['queued','running','blocked'].includes(t.status)); const now=Date.now();
     return tasks.map(t=>{ const age=Math.max(0,Math.floor((now-Date.parse(t.heartbeatAt))/1000)); const recent=this.events(tenantId,t.id,20); const failures=recent.filter((e:any)=>e.kind==='error'); const repeated=failures.length>=3 && new Set(failures.slice(0,3).map((e:any)=>e.message)).size===1; return {taskId:t.id,title:t.title,status:t.status,progress:t.progress,heartbeatAgeSeconds:age,stale:age>=staleSeconds,repeatedFailurePattern:repeated,recentFailures:failures.slice(0,5)}; });
+  }
+  addDependency(tenantId:string,taskId:string,dependsOnTaskId:string) {
+    return this.transaction(()=>{
+      if(taskId===dependsOnTaskId) throw new Error('A task cannot depend on itself');
+      const task=this.getTask(tenantId,taskId), parent=this.getTask(tenantId,dependsOnTaskId);
+      if(!task || !parent) throw new Error('Both tasks must exist in the authenticated tenant');
+      if(['completed','failed','cancelled'].includes(task.status)) throw new Error('Cannot change dependencies of a terminal task');
+      const cycle=this.db.prepare(`WITH RECURSIVE ancestors(id) AS (
+        SELECT depends_on_task_id FROM task_dependencies WHERE tenant_id=? AND task_id=?
+        UNION
+        SELECT d.depends_on_task_id FROM task_dependencies d JOIN ancestors a ON d.task_id=a.id WHERE d.tenant_id=?
+      ) SELECT 1 AS found FROM ancestors WHERE id=? LIMIT 1`).get(tenantId,dependsOnTaskId,tenantId,taskId);
+      if(cycle) throw new Error('Dependency would create a cycle');
+      const now=new Date().toISOString();
+      this.db.prepare('INSERT OR IGNORE INTO task_dependencies(tenant_id,task_id,depends_on_task_id,created_at) VALUES(?,?,?,?)').run(tenantId,taskId,dependsOnTaskId,now);
+      this.addEvent(tenantId,taskId,'dependency','Dependency added',{dependsOnTaskId,title:parent.title});
+      return this.dependencies(tenantId,taskId);
+    });
+  }
+  dependencies(tenantId:string,taskId:string) {
+    return this.db.prepare(`SELECT t.id,t.title,t.status,d.created_at AS createdAt FROM task_dependencies d JOIN tasks t ON t.id=d.depends_on_task_id AND t.tenant_id=d.tenant_id WHERE d.tenant_id=? AND d.task_id=? ORDER BY d.created_at ASC`).all(tenantId,taskId) as any[];
+  }
+  recoveryBriefing(tenantId:string,taskId:string) {
+    const task=this.getTask(tenantId,taskId); if(!task) return null;
+    const checkpoint=this.latestCheckpoint(tenantId,taskId), events=this.events(tenantId,taskId,30);
+    const dependencies=this.dependencies(tenantId,taskId);
+    const blockers=dependencies.filter(d=>d.status!=='completed');
+    const errors=events.filter((e:any)=>e.kind==='error').slice(0,5);
+    const lastActivity=events[0]??null;
+    const guidance:string[]=[];
+    if(task.status==='completed') guidance.push('Task is marked complete. Verify the recorded deliverable before treating it as accepted.');
+    else if(task.status==='failed') guidance.push('Task is failed. Diagnose the cause and create a follow-up task rather than reopening it.');
+    else if(task.status==='cancelled') guidance.push('Task is cancelled. Confirm whether it should remain cancelled or be replaced by a new task.');
+    else guidance.push(checkpoint?'Resume from the latest checkpoint; validate its evidence before continuing.':'No checkpoint exists. Inspect the environment and establish a verified baseline before proceeding.');
+    if(blockers.length) guidance.push('Blocked by dependencies: '+blockers.map(d=>d.title+' ['+d.status+']').join(', ')+'.');
+    if(errors.length) guidance.push('Review recent errors before retrying. Do not repeat non-idempotent actions without checking their external effects.');
+    return {task,checkpoint,dependencies,blockers,recentEvents:events,lastActivity,recentErrors:errors,resumeGuidance:guidance};
   }
   health(){ return {sqlite:'ok',journalMode:'WAL',timestamp:new Date().toISOString()}; }
 }

@@ -12,6 +12,8 @@ CONTINUITY gives AI-assisted work an external durable task record: progress upda
 - Stale-task and repeated-failure detection.
 - Idempotency keys to reduce duplicate writes.
 - Append-only task event history.
+- Tenant-scoped task dependencies with cycle detection and completion gating.
+- Structured recovery briefings with blockers, checkpoint evidence, and recent failure context.
 - Streamable HTTP MCP endpoint.
 - Local SQLite storage; no external database required.
 
@@ -33,6 +35,7 @@ For production, set a strong CONTINUITY_API_KEY, use HTTPS, and mount DATA_DIR o
 | continuity_create_task | Create a task, optionally idempotently |
 | continuity_update_progress | Update status, progress, current step, and summary |
 | continuity_checkpoint | Save a durable named checkpoint |
+| continuity_add_dependency | Link prerequisite tasks; prevent dependency cycles and premature completion |
 | continuity_get_task | Retrieve task state and latest checkpoint |
 | continuity_list_tasks | List recent tasks |
 | continuity_add_event | Append an event, optionally idempotently |
@@ -72,6 +75,8 @@ npm start
 ## Roadmap
 - [x] Durable task state, event log, checkpoints, and recovery briefings
 - [x] Idempotency and watchdog detection
+- [x] Dependency graph with cycle checks and completion gating
+- [x] Structured recovery briefing with blockers and failure context
 - [x] Streamable HTTP MCP endpoint
 - [ ] ChatGPT Apps SDK progress widget
 - [x] API-key tenant mapping with session-to-tenant binding

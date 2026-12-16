@@ -14,7 +14,11 @@ A task heartbeat means the client explicitly reported progress. It does not prov
 
 ## Safety model
 
+The recovery briefing is deterministic: it combines task state, the latest checkpoint, dependency blockers, recent events, and recent errors. It does not claim to infer unrecorded work or verify external side effects.
+
 The service never retries arbitrary task actions. It records state and returns recovery guidance. The assistant/client must inspect the real environment before repeating an action. This avoids duplicate payments, deployments, migrations, or writes. Idempotency keys protect task creation and event insertion where the client supplies stable keys.
+
+Task dependencies are tenant-scoped and cycle-checked. A task cannot be marked completed until all declared prerequisites are completed and progress is 100%. Dependency changes are rejected for terminal tasks.
 
 Terminal tasks cannot be reopened through the normal progress update tool. Create a new task or follow-up instead. A task is only completed when the assistant has verified the actual deliverable.
 

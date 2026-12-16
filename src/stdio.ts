@@ -12,7 +12,7 @@ if(!Number.isInteger(staleAfterSeconds)||staleAfterSeconds<15) {
 }
 
 const store=new Store(dataDir);
-const server=createMcpServer(store,'local-user',staleAfterSeconds);
+const server=createMcpServer(store,'local-development',staleAfterSeconds);
 const transport=new StdioServerTransport();
 let stopping=false;
 

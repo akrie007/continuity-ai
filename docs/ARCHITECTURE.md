@@ -2,7 +2,7 @@
 
 ## Local-first deployment
 
-The native stdio entry point communicates only through its parent MCP client's stdin/stdout pipes and opens no network listener. The optional HTTP entry point binds to 127.0.0.1 by default. Both store SQLite under the current user's home directory at ~/.continuity/data. DATA_DIR can override this path. The application does not have an outbound telemetry, analytics, crash-upload, or synchronization client. It does not call a CONTINUITY cloud API because no hosted CONTINUITY endpoint is part of this architecture.
+The native stdio entry point communicates only through its parent MCP client's stdin/stdout pipes and opens no network listener. The optional HTTP entry point binds to 127.0.0.1 by default and can serve a read-only dashboard from the local host only. Dashboard routes enforce a loopback Host and same-origin check and are disabled when remote mode is enabled. Both store SQLite under the current user's home directory at ~/.continuity/data. DATA_DIR can override this path. The application does not have an outbound telemetry, analytics, crash-upload, or synchronization client. It does not call a CONTINUITY cloud API because no hosted CONTINUITY endpoint is part of this architecture.
 
 HTTP network binding to a non-loopback interface is rejected unless ALLOW_REMOTE_ACCESS=true and at least one API-key credential is configured. This mode is intended only for a machine or private infrastructure controlled by the operator. API-key tenant IDs isolate records within that self-hosted service; they do not make a third-party hosted service part of the product.
 

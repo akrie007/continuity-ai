@@ -30,7 +30,7 @@ npm run start:stdio
 
 For MCP clients that can launch a local stdio process, use the native stdio transport. It opens no network port and writes protocol messages only to standard output. Startup errors go to standard error.
 
-For local development over HTTP instead, copy .env.example to .env and run npm run dev. It binds only to 127.0.0.1 and exposes http://127.0.0.1:8787/mcp.
+For local development over HTTP, copy .env.example to .env and run npm run dev. It binds only to 127.0.0.1 and exposes the MCP endpoint at http://127.0.0.1:8787/mcp and the read-only local dashboard at http://127.0.0.1:8787/dashboard. The dashboard is disabled in remote self-hosting mode.
 
 The database is created at ~/.continuity/data unless DATA_DIR is set. Existing installations that used ./data can preserve their database by setting DATA_DIR=./data before upgrading. See docs/MCP_CLIENTS.md for client configuration examples.
 
@@ -93,7 +93,7 @@ npm start
 - [x] Local-only network binding by default
 - [x] Native stdio MCP transport (no listening port)
 - [ ] Signed desktop packaging
-- [ ] Optional local dashboard (served only from loopback)
+- [x] Read-only local dashboard (served only from loopback)
 - [ ] Expanded adversarial and restart integration tests
 
 ## License

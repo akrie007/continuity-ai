@@ -1,4 +1,5 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
+import { readFileSync } from 'node:fs';
 import cors from 'cors';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -16,6 +17,14 @@ function secureEqual(left:string,right:string) {
 }
 const taskStatus=z.enum(['queued','running','blocked','completed','failed','cancelled']);
 const textResult=(value:unknown)=>({content:[{type:'text' as const,text:JSON.stringify(value,null,2)}]});
+function isLocalDashboardRequest(req:Request):boolean {
+  const hostname=(req.hostname??'').toLowerCase().replace(/^\[|\]$/g,'');
+  if(!['127.0.0.1','::1','localhost'].includes(hostname)) return false;
+  const origin=req.header('origin');
+  if(!origin) return true;
+  try { return new URL(origin).host.toLowerCase()===(req.header('host')??'').toLowerCase(); }
+  catch { return false; }
+}
 
 export function createMcpServer(store:Store,tenantId:string,staleAfter:number) {
   const server=new McpServer({name:'continuity',version:'0.1.0'});
@@ -41,10 +50,34 @@ export function createMcpServer(store:Store,tenantId:string,staleAfter:number) {
   return server;
 }
 
-export function createApp(store:Store,opts:{apiKey?:string;apiKeys?:Record<string,string>;staleAfterSeconds:number}) {
+export function createApp(store:Store,opts:{apiKey?:string;apiKeys?:Record<string,string>;staleAfterSeconds:number;dashboardEnabled?:boolean}) {
   const app=express(); app.disable('x-powered-by'); app.use((_,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');next();}); app.use(cors({origin:false,exposedHeaders:['Mcp-Session-Id']})); app.use(express.json({limit:'1mb'}));
   app.get('/healthz',(_req,res)=>res.json({status:'ok',service:'continuity',...store.health()}));
-  app.get('/',(_req,res)=>res.json({name:'CONTINUITY',version:'0.1.0',mcp:'/mcp',health:'/healthz'}));
+  app.get('/',(_req,res)=>res.json({name:'CONTINUITY',version:'0.1.0',mcp:'/mcp',health:'/healthz',...(opts.dashboardEnabled?{dashboard:'/dashboard'}:{})}));
+  if(opts.dashboardEnabled) {
+    const dashboardHtml=readFileSync(new URL('../public/dashboard.html',import.meta.url),'utf8');
+    const localOnly=(req:Request,res:Response,next:NextFunction)=>{if(!isLocalDashboardRequest(req)){res.status(403).json({error:'Dashboard is available only from this local machine.'});return;}next();};
+    app.get('/dashboard',localOnly,(_req,res)=>{res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; frame-ancestors 'none'");res.setHeader('X-Frame-Options','DENY');res.type('html').send(dashboardHtml);});
+    app.get('/api/overview',localOnly,(_req,res)=>{
+      const tasks=store.listTasks('local-development',100).map(({metadata,...task})=>task);
+      res.json({generatedAt:new Date().toISOString(),health:store.health(),tasks,projects:store.listProjects('local-development'),watchdog:store.watchdog('local-development',opts.staleAfterSeconds)});
+    });
+    app.get('/api/tasks/:taskId',localOnly,(req,res)=>{
+      const parsed=z.string().uuid().safeParse(req.params.taskId);
+      if(!parsed.success){res.status(400).json({error:'Invalid task ID'});return;}
+      const task=store.getTask('local-development',parsed.data);
+      if(!task){res.status(404).json({error:'Task not found'});return;}
+      const {metadata,...safeTask}=task;
+      res.json({task:safeTask,checkpoint:store.latestCheckpoint('local-development',task.id),events:store.events('local-development',task.id,30),dependencies:store.dependencies('local-development',task.id)});
+    });
+    app.get('/api/projects/:projectId',localOnly,(req,res)=>{
+      const parsed=z.string().uuid().safeParse(req.params.projectId);
+      if(!parsed.success){res.status(400).json({error:'Invalid project ID'});return;}
+      const context=store.projectContext('local-development',parsed.data);
+      if(!context){res.status(404).json({error:'Project not found'});return;}
+      res.json({...context,tasks:context.tasks.map(({metadata,...task})=>task)});
+    });
+  }
   app.use('/mcp',(req:TenantRequest,res:Response,next:NextFunction)=>{
     const configured=Object.keys(opts.apiKeys??{}).length>0 || Boolean(opts.apiKey);
     if(!configured){req.continuityTenantId='local-development';next();return;}

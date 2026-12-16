@@ -12,6 +12,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
+COPY public ./public
 RUN mkdir -p /var/lib/continuity && chown -R node:node /app /var/lib/continuity
 USER node
 EXPOSE 8787

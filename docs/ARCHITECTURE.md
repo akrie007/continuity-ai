@@ -1,0 +1,27 @@
+# Architecture and trust boundaries
+
+## Design
+
+CONTINUITY is an MCP service, not a ChatGPT client patch. It exposes a small set of explicit tools over the Model Context Protocol Streamable HTTP transport. A client can create a durable task, report progress, save a checkpoint, and request a recovery briefing in a later session.
+
+The service stores task rows, append-only events, checkpoints, and idempotency records in SQLite using WAL mode. The default deployment is one process and one persistent data volume. The authenticated tenant identifier is currently derived from the configured API-key deployment; this is a single-tenant/private-deployment model.
+
+## Failure model
+
+CONTINUITY can recover its own persisted state after a client reconnects or the service restarts, subject to durable-volume guarantees. It can report stale heartbeats and repeated error patterns for tasks that clients have registered. It does not receive ChatGPT's private token stream, browser application state, internal request identifiers, or model execution status.
+
+A task heartbeat means the client explicitly reported progress. It does not prove that a model is actively generating. A stale heartbeat is a signal for diagnosis, not proof of a hung model.
+
+## Safety model
+
+The service never retries arbitrary task actions. It records state and returns recovery guidance. The assistant/client must inspect the real environment before repeating an action. This avoids duplicate payments, deployments, migrations, or writes. Idempotency keys protect task creation and event insertion where the client supplies stable keys.
+
+Terminal tasks cannot be reopened through the normal progress update tool. Create a new task or follow-up instead. A task is only completed when the assistant has verified the actual deliverable.
+
+## Deployment boundary
+
+SQLite with a persistent disk supports a single service instance. The current static bearer-key mode is appropriate for a private instance, not a public multi-tenant SaaS. A public hosted service needs per-user OAuth, tenant isolation, quotas, retention controls, abuse protection, and a shared transactional database before launch.
+
+## Future integration
+
+An Apps SDK progress widget can be added as a separate ChatGPT app surface, but it cannot guarantee UI updates while ChatGPT is disconnected or suspended. Cross-device continuity refers to shared external task state, not synchronization of private ChatGPT generation state between clients.

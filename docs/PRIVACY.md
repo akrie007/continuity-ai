@@ -26,4 +26,4 @@ Package installation and CI may contact package registries and GitHub to retriev
 - Forget one project note or delete a project and its notes using the project memory tools.
 - Delete all active local records by stopping the process and removing DATA_DIR.
 - Back up the data folder only to storage the user controls; stop the process first.
-- Use filesystem permissions and OS-level full-disk encryption to protect the local database and backups.
+- The SQLite database is not application-encrypted. Use filesystem permissions and OS-level full-disk encryption (such as BitLocker or FileVault) to protect the local database and backups.

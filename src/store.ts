@@ -100,9 +100,9 @@ export class Store {
       if(!this.getTask(tenantId,taskId)) throw new Error('Task not found');
       const project=this.db.prepare('SELECT id,name FROM projects WHERE tenant_id=? AND id=?').get(tenantId,projectId) as any;
       if(!project) throw new Error('Project not found');
-      this.db.prepare('INSERT OR IGNORE INTO task_projects(tenant_id,task_id,project_id,created_at) VALUES(?,?,?,?)').run(tenantId,taskId,projectId,new Date().toISOString());
-      this.addEvent(tenantId,taskId,'project','Task linked to project',{projectId,projectName:project.name});
-      return {taskId,projectId,projectName:project.name};
+      const inserted=this.db.prepare('INSERT OR IGNORE INTO task_projects(tenant_id,task_id,project_id,created_at) VALUES(?,?,?,?)').run(tenantId,taskId,projectId,new Date().toISOString());
+      if(inserted.changes>0) this.addEvent(tenantId,taskId,'project','Task linked to project',{projectId,projectName:project.name});
+      return {taskId,projectId,projectName:project.name,created:inserted.changes>0};
     });
   }
   saveProjectMemory(tenantId:string,projectId:string,input:{key:string;content:string}) {
@@ -190,8 +190,8 @@ export class Store {
       ) SELECT 1 AS found FROM ancestors WHERE id=? LIMIT 1`).get(tenantId,dependsOnTaskId,tenantId,taskId);
       if(cycle) throw new Error('Dependency would create a cycle');
       const now=new Date().toISOString();
-      this.db.prepare('INSERT OR IGNORE INTO task_dependencies(tenant_id,task_id,depends_on_task_id,created_at) VALUES(?,?,?,?)').run(tenantId,taskId,dependsOnTaskId,now);
-      this.addEvent(tenantId,taskId,'dependency','Dependency added',{dependsOnTaskId,title:parent.title});
+      const inserted=this.db.prepare('INSERT OR IGNORE INTO task_dependencies(tenant_id,task_id,depends_on_task_id,created_at) VALUES(?,?,?,?)').run(tenantId,taskId,dependsOnTaskId,now);
+      if(inserted.changes>0) this.addEvent(tenantId,taskId,'dependency','Dependency added',{dependsOnTaskId,title:parent.title});
       return this.dependencies(tenantId,taskId);
     });
   }

@@ -26,4 +26,4 @@ A running process uses an in-memory MCP session map; a service restart may requi
 
 ## User-controlled persistence
 
-The default data directory is local to the OS user. A clean shutdown checkpoints the SQLite WAL before closing the database. Users should stop the service before making filesystem-level backups or deleting the database directory. OS-level disk encryption and filesystem permissions remain the user's responsibility.
+The default data directory is local to the OS user. A clean shutdown checkpoints the SQLite WAL before closing the database. Users should stop the service before making filesystem-level backups or deleting the database directory. SQLite is not encrypted at the application layer. OS-level disk encryption and filesystem permissions remain the user's responsibility.

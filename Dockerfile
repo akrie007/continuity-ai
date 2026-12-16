@@ -7,7 +7,7 @@ COPY src ./src
 RUN npm run build
 
 FROM node:22-bookworm-slim AS runtime
-ENV NODE_ENV=production PORT=8787 HOST=0.0.0.0 DATA_DIR=/var/lib/continuity
+ENV NODE_ENV=production PORT=8787 HOST=0.0.0.0 DATA_DIR=/var/lib/continuity ALLOW_REMOTE_ACCESS=false
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev && npm cache clean --force

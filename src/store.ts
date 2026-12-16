@@ -45,7 +45,7 @@ export class Store {
       );
     `);
   }
-  close(){ this.db.close(); }
+  close(){ this.db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); this.db.close(); }
   private transaction<T>(work:()=>T):T {
     if(this.transactionDepth>0) return work();
     this.db.exec('BEGIN IMMEDIATE;'); this.transactionDepth++;
@@ -140,6 +140,17 @@ export class Store {
     if(blockers.length) guidance.push('Blocked by dependencies: '+blockers.map(d=>d.title+' ['+d.status+']').join(', ')+'.');
     if(errors.length) guidance.push('Review recent errors before retrying. Do not repeat non-idempotent actions without checking their external effects.');
     return {task,checkpoint,dependencies,blockers,recentEvents:events,lastActivity,recentErrors:errors,resumeGuidance:guidance};
+  }
+  deleteTask(tenantId:string,taskId:string) {
+    return this.transaction(()=>{
+      if(!this.getTask(tenantId,taskId)) return {deleted:false};
+      this.db.prepare('DELETE FROM events WHERE tenant_id=? AND task_id=?').run(tenantId,taskId);
+      this.db.prepare('DELETE FROM checkpoints WHERE tenant_id=? AND task_id=?').run(tenantId,taskId);
+      this.db.prepare('DELETE FROM task_dependencies WHERE tenant_id=? AND (task_id=? OR depends_on_task_id=?)').run(tenantId,taskId,taskId);
+      this.db.prepare('DELETE FROM idempotency WHERE tenant_id=? AND resource_id=?').run(tenantId,taskId);
+      this.db.prepare('DELETE FROM tasks WHERE tenant_id=? AND id=?').run(tenantId,taskId);
+      return {deleted:true,taskId};
+    });
   }
   health(){ return {sqlite:'ok',journalMode:'WAL',timestamp:new Date().toISOString()}; }
 }

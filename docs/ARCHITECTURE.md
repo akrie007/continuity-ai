@@ -1,31 +1,29 @@
 # Architecture and trust boundaries
 
-## Design
+## Local-first deployment
 
-CONTINUITY is an MCP service, not a ChatGPT client patch. It exposes a small set of explicit tools over the Model Context Protocol Streamable HTTP transport. A client can create a durable task, report progress, save a checkpoint, and request a recovery briefing in a later session.
+The default process binds to 127.0.0.1 and stores its SQLite database under the current user's home directory at ~/.continuity/data. DATA_DIR can override this path. The application does not have an outbound telemetry, analytics, crash-upload, or synchronization client. It does not call a CONTINUITY cloud API because no hosted CONTINUITY endpoint is part of this architecture.
 
-The service stores task rows, append-only events, checkpoints, and idempotency records in SQLite using WAL mode. The default deployment is one process and one persistent data volume. The authenticated tenant identifier is derived from the bearer token. A single CONTINUITY_API_KEY maps to one default tenant; CONTINUITY_API_KEYS can map distinct tokens to distinct tenant IDs. Each MCP session is bound to the tenant that initialized it, and subsequent requests must authenticate as that same tenant.
+Network binding to a non-loopback interface is rejected unless ALLOW_REMOTE_ACCESS=true and at least one API-key credential is configured. This mode is intended only for a machine or private infrastructure controlled by the operator. API-key tenant IDs isolate records within that self-hosted service; they do not make a third-party hosted service part of the product.
 
-## Failure model
+## Data minimization
 
-CONTINUITY can recover its own persisted state after a client reconnects or the service restarts, subject to durable-volume guarantees. It can report stale heartbeats and repeated error patterns for tasks that clients have registered. It does not receive ChatGPT's private token stream, browser application state, internal request identifiers, or model execution status.
+CONTINUITY persists only tool inputs explicitly submitted by an MCP client: task fields, progress updates, event notes, checkpoints, dependencies, and idempotency keys. It does not read conversation history, capture prompts automatically, inspect private model streams, or store model-provider credentials. The application does not transmit stored records to a CONTINUITY-operated endpoint.
 
-A task heartbeat means the client explicitly reported progress. It does not prove that a model is actively generating. A stale heartbeat is a signal for diagnosis, not proof of a hung model.
+An MCP client may pass tool calls and results into its own conversation with an AI provider. That provider's handling is outside CONTINUITY's control. Avoid recording full transcripts, personal data, credentials, or secrets. Task deletion removes the task row and its associated local events, checkpoints, dependency links, and creation-idempotency record. Full erasure is performed by stopping the process and deleting the configured data directory.
 
-## Safety model
+## Task and recovery model
 
-The recovery briefing is deterministic: it combines task state, the latest checkpoint, dependency blockers, recent events, and recent errors. It does not claim to infer unrecorded work or verify external side effects.
+The service stores task rows, append-only events, checkpoints, idempotency records, and dependency edges in SQLite using WAL mode. Recovery briefings deterministically combine recorded state, the latest checkpoint, dependency blockers, recent events, and errors. They cannot infer unrecorded work or verify external side effects.
 
-The service never retries arbitrary task actions. It records state and returns recovery guidance. The assistant/client must inspect the real environment before repeating an action. This avoids duplicate payments, deployments, migrations, or writes. Idempotency keys protect task creation and event insertion where the client supplies stable keys.
+A heartbeat is an explicit client update, not proof of model activity. Watchdog findings are diagnostic only. The service never retries arbitrary actions; the assistant/client must inspect the real environment before repeating a write, payment, deployment, or migration.
 
-Task dependencies are tenant-scoped and cycle-checked. A task cannot be marked completed until all declared prerequisites are completed and progress is 100%. Dependency changes are rejected for terminal tasks.
+Dependencies are tenant-scoped and cycle-checked. Tasks cannot be completed until all declared prerequisites are completed and progress is 100%. Terminal tasks cannot be reopened through the normal progress update tool.
 
-Terminal tasks cannot be reopened through the normal progress update tool. Create a new task or follow-up instead. A task is only completed when the assistant has verified the actual deliverable.
+## Reliability limits
 
-## Deployment boundary
+A running process uses an in-memory MCP session map; a service restart may require the client to initialize a new MCP session. The task database remains available if its local directory persists. SQLite is intended for one service instance and one local disk, not horizontal scaling over multiple hosts.
 
-SQLite with a persistent disk supports a single service instance. The API-key tenant map provides basic account separation for controlled deployments, but is not a substitute for OAuth, key lifecycle management, quotas, retention controls, abuse protection, audit controls, and a shared transactional database before public SaaS launch.
+## User-controlled persistence
 
-## Future integration
-
-An Apps SDK progress widget can be added as a separate ChatGPT app surface, but it cannot guarantee UI updates while ChatGPT is disconnected or suspended. Cross-device continuity refers to shared external task state, not synchronization of private ChatGPT generation state between clients.
+The default data directory is local to the OS user. A clean shutdown checkpoints the SQLite WAL before closing the database. Users should stop the service before making filesystem-level backups or deleting the database directory. OS-level disk encryption and filesystem permissions remain the user's responsibility.

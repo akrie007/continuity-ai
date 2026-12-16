@@ -14,7 +14,7 @@ CONTINUITY gives an assistant a small, explicit task record it can update with p
 - **No transcript capture:** CONTINUITY does not read or archive conversations. Do not paste full chat transcripts, secrets, credentials, or sensitive personal information into task fields.
 - **Model-provider boundary:** an MCP client may include tool inputs and outputs in its conversation with its AI provider. That is governed by the client's/provider's own data practices; local storage does not mean the model provider never receives the text.
 - **Remote mode is opt-in:** binding to a network interface requires ALLOW_REMOTE_ACCESS=true and an API key. In that mode data stays on the self-hosted machine or volume you selected, not on CONTINUITY infrastructure.
-- **Backups are user-controlled:** stop CONTINUITY before copying the data directory. On shutdown the SQLite WAL is checkpointed. Protect backups with your operating system's disk encryption and access controls.
+- **Backups are user-controlled:** stop CONTINUITY before copying the data directory. On shutdown the SQLite WAL is checkpointed. The SQLite database is not encrypted by the application; use filesystem permissions and OS-level disk encryption to protect the database and backups.
 
 This design reduces data collection by CONTINUITY; it is not a legal guarantee or a substitute for the user's security, retention, or regulatory assessment.
 
